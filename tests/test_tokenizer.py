@@ -1,5 +1,8 @@
 import sys
+from pathlib import Path
+
 import pytest
+from translator.data_utils import read_sentences
 from translator.tokenizer import BPETokenizer
 
 
@@ -82,25 +85,36 @@ class TestDecoding:
     def test_roundtrip_unseen(self, chunk_tok, s):
         assert chunk_tok.decode(chunk_tok.encode(s)) == s
 
+DATA_DIR = Path(__file__).parent.parent / "data"
+
+
+@pytest.mark.skipif(
+    not (DATA_DIR / "train.tsv").exists(),
+    reason="run data/prepare_data.py first to create the splits",
+)
 def test_real_data():
     """
-    Test the tokenizer against a subset of the real data
+    Train on a sample of the train split and measure compression on the val split,
+    the same way the real tokenizer is trained and evaluated.
     """
-    
-    with open("data/manythings_spa_processed.txt", 'r', encoding="utf-8") as f:
-        lines = f.readlines()
+    train_sentences = read_sentences(DATA_DIR / "train.tsv")
+    val_sentences = read_sentences(DATA_DIR / "val.tsv")
 
-    assert len(lines) > 2000
+    assert len(train_sentences) > 2000
 
-    training_data = "".join(lines[:1500])
-    test_data = "".join(lines[1500:])
+    # Every 50th sentence: the files are in the raw file's order (short sentences
+    # first), so taking a stride covers every sentence length.
+    training_data = "\n".join(train_sentences[::50])
+    test_data = "\n".join(val_sentences)
 
     tok = BPETokenizer()
     tok.train(training_data, 500)
 
-    assert len(tok.encode(test_data)) < len(test_data.encode("utf-8"))
+    n_ids = len(tok.encode(test_data))
+    n_bytes = len(test_data.encode("utf-8"))
+    assert n_ids < n_bytes
 
-    ratio = len(tok.encode(test_data)) / len(test_data.encode("utf-8"))
+    ratio = n_ids / n_bytes
     assert ratio < 0.6
 
 

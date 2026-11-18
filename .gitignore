@@ -11,6 +11,7 @@ wheels/
 
 # Data for the model
 data/*.txt
+data/*.tsv
 
 # Model checkpoints
 *.pt
