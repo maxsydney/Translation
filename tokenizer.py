@@ -1,0 +1,149 @@
+import json
+import regex as re
+from collections import Counter
+from itertools import pairwise
+
+def merge(ids, pair, new_id):
+    out, i = [], 0
+    while i < len(ids):
+        if i + 1 < len(ids) and (ids[i], ids[i + 1]) == pair:
+            out.append(new_id)
+            i += 2
+        else:
+            out.append(ids[i])
+            i += 1
+    return out
+
+class BPETokenizer:
+    """
+    A basic implementation of the byte pair encoding tokenizer
+
+    https://en.wikipedia.org/wiki/Byte-pair_encoding
+    """
+    def __init__(self):
+        self.utf8_offset = 256
+        self.merges: dict[tuple[int, int], int] = {} # (a, b) -> new_id
+        self.vocab: dict[int, bytes] = {i: bytes([i]) for i in range(self.utf8_offset)}
+
+        # Encode cache to lookup duplicate chunks
+        self._cache: dict[str, list[int]] = {}
+
+        # Use the GPT2 regex
+        # https://github.com/openai/gpt-2/blob/master/src/encoder.py#L53
+        self.pat = re.compile(r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+""")
+
+    def train(self, text: str, num_merges=50):
+        if self.merges:
+            raise ValueError("Model is already trained")
+
+        # Split the input text into chunks
+        chunks = self.pat.findall(text)
+
+        # Count duoplicates so each unique chunk is only processed once
+        chunk_freqs = Counter(chunks)
+
+        # Encode each unique chunk into UTF-8 byte IDs
+        words = [list(c.encode("utf-8")) for c in chunk_freqs]
+        freqs = list(chunk_freqs.values())
+
+        # Run the merge loop
+        for new_id in range(self.utf8_offset, self.utf8_offset + num_merges):
+            counts = Counter()
+            
+            for ids, f in zip(words, freqs):
+                for pair in pairwise(ids):
+                    # Add the frequency of the chunk each time to avoid needing
+                    # to process duplicate chunks. Neat!
+                    counts[pair] += f
+            
+            if not counts:
+                break
+            
+            # Tiebreaker for equal counts
+            pair = min(counts, key=lambda p: (-counts[p], p))
+
+            # Quit if no further merges are possible
+            if counts[pair] == 1:
+                break
+
+            # Add the new pair to the list of merges
+            self.merges[pair] = new_id
+
+            # And add the new token to the vocab, by looking up the existing ids in the vocab
+            self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
+            words = [merge(ids, pair, new_id) for ids in words]
+
+    def encode(self, text: str) -> list[int]:
+        """
+        Tokenize a string into a series of integer tokens based on trained
+        merges.
+        """
+        if not self.merges:
+            raise ValueError("No merge dictionary loaded")
+
+        ids = []
+        for chunk in self.pat.findall(text):
+            # If chunk is new, encode it and save it in the cache
+            if chunk not in self._cache:
+                self._cache[chunk] = self._encode_chunk(list(chunk.encode("utf-8")))
+
+            # Join all the chunks into one big tokenized array of IDs
+            ids.extend(self._cache[chunk])
+        return ids
+
+    def _encode_chunk(self, ids: list[int]) -> list[int]:
+        while len(ids) >= 2:
+            # Of the adjacent pairs in this chunk, find the one learned earliest
+            pair = min(pairwise(ids), key=lambda p: self.merges.get(p, float("inf")))
+            if pair not in self.merges:
+                break                     # no adjacent pair was ever merged in training
+            ids = merge(ids, pair, self.merges[pair])
+        return ids
+
+    def decode(self, ids: list[int]) -> str:
+        return b"".join(self.vocab[i] for i in ids).decode("utf-8", errors="replace")
+
+    def save(self, path) -> None:
+        """
+        Save the trained tokenizer to a JSON file.
+
+        Only the regex and the ordered merges are stored. The vocab is rebuilt
+        from the merges on load, and the encode cache is not saved.
+        """
+        if not self.merges:
+            raise ValueError("Cannot save an untrained tokenizer")
+
+        state = {
+            "version": 1,
+            "pattern": self.pat.pattern,
+            # Dicts keep insertion order, so this list is in training order.
+            # The merge at index i created token utf8_offset + i.
+            "merges": [[a, b] for (a, b) in self.merges],
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            # Compact output: no indentation or spaces after separators
+            json.dump(state, f, separators=(",", ":"))
+
+    @classmethod
+    def load(cls, path) -> "BPETokenizer":
+        """
+        Construct a tokenizer from a file written by save().
+        """
+        with open(path, "r", encoding="utf-8") as f:
+            state = json.load(f)
+
+        if state.get("version") != 1:
+            raise ValueError(f"Unsupported tokenizer file version: {state.get('version')}")
+
+        tok = cls()
+        tok.pat = re.compile(state["pattern"])
+
+        # Replay the merges in order, rebuilding merges and vocab exactly as train() did
+        for i, (a, b) in enumerate(state["merges"]):
+            new_id = tok.utf8_offset + i
+            if a not in tok.vocab or b not in tok.vocab:
+                raise ValueError(f"Merge {i} refers to an unknown token: ({a}, {b})")
+            tok.merges[(a, b)] = new_id
+            tok.vocab[new_id] = tok.vocab[a] + tok.vocab[b]
+
+        return tok

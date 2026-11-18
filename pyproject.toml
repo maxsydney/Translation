@@ -1,0 +1,28 @@
+[project]
+name = "translator"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "debugpy>=1.8.22",
+    "ipython>=9.18.1",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.1.1",
+    "regex>=2026.11.9",
+    "sacrebleu>=2.6.0",
+    "scipy>=1.18.1",
+    "sentencepiece>=0.2.3",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
