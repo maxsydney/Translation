@@ -5,6 +5,7 @@ Tools used for preparing the data for training and inference
 from translator.data_utils import read_pairs
 from translator.tokenizer import BPETokenizer
 import torch
+import random
 
 Batch = list[tuple[list[int], list[int]]]
 
@@ -78,4 +79,31 @@ def load_examples(tok: BPETokenizer, path, block_size: int) -> Batch:
         if len(x) <= block_size:
             examples.append((x, y))
     return examples
+
+def corrupt_english(en: str, rng: random.Random) -> str:
+    """
+    Randomly apply grammar errors to an english string. Used to make the training on
+    english inputs more robust to errors input by the user
+    """
+    if len(en) == 0:
+        return en
+
+    kind = rng.choices(
+        ['lower_first', 'drop_period', 'lower_first_drop_period', 'lower_all', 'upper_all'],
+        weights=[2, 3, 5, 1, 0.5],
+    )[0]
+    
+    if kind == 'lower_first':
+        en = en[0].lower() + en[1:]
+    elif kind == 'drop_period':
+        en = en.rstrip('.')
+    elif kind == 'lower_first_drop_period':
+        en = (en[0].lower() + en[1:]).rstrip('.')
+    elif kind == 'lower_all':
+        en = en.lower()
+    elif kind == 'upper_all':
+        en = en.upper()
+
+    return en
+
 
