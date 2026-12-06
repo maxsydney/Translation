@@ -14,4 +14,5 @@ data/*.txt
 data/*.tsv
 
 # Model checkpoints
+checkpoints/
 *.pt
