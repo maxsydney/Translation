@@ -25,64 +25,55 @@ class GPTConfig:
         return self.d_model // self.num_heads
 
 
-class Head(nn.Module):
-    """
-    One head of self attention
-    """
-
-    def __init__(self, config: GPTConfig):
-        super().__init__()
-        head_size = config.head_size
-        self.key = nn.Linear(config.d_model, head_size, bias=False)
-        self.query = nn.Linear(config.d_model, head_size, bias=False)
-        self.value = nn.Linear(config.d_model, head_size, bias=False)
-        self.register_buffer(
-            "tril", torch.tril(torch.ones(config.block_size, config.block_size))
-        )
-        self.dropout = nn.Dropout(config.dropout)
-
-    def forward(self, x):
-        """
-        Computes a weighted aggregation of the values
-        """
-        B, T, C = x.shape
-
-        k, q, v = self.key(x), self.query(x), self.value(x)  # Each (B, T, head_size)
-
-        # Compute self attention scores
-        w = q @ k.transpose(-2, -1) * k.shape[-1] ** -0.5  # (B, T, T)
-
-        # Set the future value entries to -inf to disable them
-        w = w.masked_fill(self.tril[:T, :T] == 0, float("-inf"))  # (B, T, T)
-
-        # Apply softmax across the row to normalize the weights and map them onto [0,1]
-        # Do this instead of manual normalization to avoid negative weighs and large dynamic range
-        w = F.softmax(w, dim=-1)  # (B, T, T)
-
-        # Randomly stop some token attending to others to avoid overfitting
-        w = self.dropout(w)
-
-        return w @ v
-
-
 class MultiHeadAttention(nn.Module):
     """
-    Multiple self-attention heads in parallel
+    Multiple heads of causal self-attention, computed together.
+
+    All heads share one Linear that produces q, k and v at once, and the heads are
+    run as an extra batch dimension: (B, num_heads, T, head_size). The attention
+    itself is F.scaled_dot_product_attention, which picks a fused kernel (flash
+    attention under bf16/fp16 autocast on a supported GPU) and never stores the
+    (T, T) score matrix in GPU memory. It computes the same thing as:
+
+        w = softmax(mask(q @ k^T / sqrt(head_size))) -> dropout -> w @ v
     """
 
     def __init__(self, config: GPTConfig):
         super().__init__()
-        self.heads = nn.ModuleList(
-            [Head(config) for _ in range(config.num_heads)]
-        )
+        assert config.d_model % config.num_heads == 0, "d_model must divide evenly into heads"
+        self.num_heads = config.num_heads
+        self.head_size = config.head_size
+
+        # q, k and v for every head in one matmul: d_model -> 3 * d_model
+        self.qkv = nn.Linear(config.d_model, 3 * config.d_model, bias=False)
         self.proj = nn.Linear(config.d_model, config.d_model)
-        self.dropout = nn.Dropout(config.dropout)
+        self.attn_dropout = config.dropout  # a probability: SDPA applies it to the weights
+        self.resid_dropout = nn.Dropout(config.dropout)
 
     def forward(self, x):
-        out = torch.cat([h(x) for h in self.heads], dim=-1)
-        out = self.dropout(self.proj(out))
+        B, T, C = x.shape
 
-        return out
+        # (B, T, 3C) -> three (B, T, C) tensors
+        q, k, v = self.qkv(x).split(C, dim=-1)
+
+        # Split C into heads and move heads next to the batch dimension:
+        # (B, T, C) -> (B, T, num_heads, head_size) -> (B, num_heads, T, head_size)
+        q = q.view(B, T, self.num_heads, self.head_size).transpose(1, 2)
+        k = k.view(B, T, self.num_heads, self.head_size).transpose(1, 2)
+        v = v.view(B, T, self.num_heads, self.head_size).transpose(1, 2)
+
+        # Causal attention for all heads at once. is_causal=True replaces the tril mask.
+        # Dropout on the attention weights only while training.
+        out = F.scaled_dot_product_attention(
+            q, k, v,
+            is_causal=True,
+            dropout_p=self.attn_dropout if self.training else 0.0,
+        )  # (B, num_heads, T, head_size)
+
+        # Join the heads back together: -> (B, T, num_heads, head_size) -> (B, T, C)
+        out = out.transpose(1, 2).contiguous().view(B, T, C)
+
+        return self.resid_dropout(self.proj(out))
 
 
 class FeedForward(nn.Module):
@@ -157,7 +148,7 @@ class GeneralPurposeTransformer(nn.Module):
         loss = None
         if targets is not None:
             # Flatten the first 2 dimensions (B*T, C), so that it works with cross_entropy
-            loss = F.cross_entropy(logits.view(B * T, -1), targets.view(B * T), ignore_index=-100)
+            loss = F.cross_entropy(logits.view(B * T, -1), targets.view(B * T), ignore_index=-100, label_smoothing=0.1 if self.training else 0.0)
 
         return logits, loss
 

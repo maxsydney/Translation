@@ -3,6 +3,7 @@ import regex as re
 from collections import Counter
 from itertools import pairwise
 
+
 def merge(ids, pair, new_id):
     out, i = [], 0
     while i < len(ids):
@@ -14,23 +15,34 @@ def merge(ids, pair, new_id):
             i += 1
     return out
 
+
 class BPETokenizer:
     """
     A basic implementation of the byte pair encoding tokenizer
 
     https://en.wikipedia.org/wiki/Byte-pair_encoding
     """
-    def __init__(self):
+
+    SPECIAL_TOKENS = ["<pad>", "<eos>", "<2en>", "<2es>"]
+
+    def __init__(self, special_tokens=None):
         self.utf8_offset = 256
-        self.merges: dict[tuple[int, int], int] = {} # (a, b) -> new_id
+        self.merges: dict[tuple[int, int], int] = {}  # (a, b) -> new_id
         self.vocab: dict[int, bytes] = {i: bytes([i]) for i in range(self.utf8_offset)}
+
+        # Special tokens
+        self.special_tokens: list[str] = list(special_tokens or self.SPECIAL_TOKENS)
+        self.special_to_id: dict[str, int] = {}
+        self.special_ids: set[int] = set()
 
         # Encode cache to lookup duplicate chunks
         self._cache: dict[str, list[int]] = {}
 
         # Use the GPT2 regex
         # https://github.com/openai/gpt-2/blob/master/src/encoder.py#L53
-        self.pat = re.compile(r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+""")
+        self.pat = re.compile(
+            r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
+        )
 
     def train(self, text: str, num_merges=50):
         if self.merges:
@@ -49,16 +61,16 @@ class BPETokenizer:
         # Run the merge loop
         for new_id in range(self.utf8_offset, self.utf8_offset + num_merges):
             counts = Counter()
-            
+
             for ids, f in zip(words, freqs):
                 for pair in pairwise(ids):
                     # Add the frequency of the chunk each time to avoid needing
                     # to process duplicate chunks. Neat!
                     counts[pair] += f
-            
+
             if not counts:
                 break
-            
+
             # Tiebreaker for equal counts
             pair = min(counts, key=lambda p: (-counts[p], p))
 
@@ -72,6 +84,13 @@ class BPETokenizer:
             # And add the new token to the vocab, by looking up the existing ids in the vocab
             self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
             words = [merge(ids, pair, new_id) for ids in words]
+
+        # And don't forget to load the special IDs
+        self._assign_special_ids()
+
+    @property
+    def vocab_size(self) -> int:
+        return self.utf8_offset + len(self.merges) + len(self.special_tokens)
 
     def encode(self, text: str) -> list[int]:
         """
@@ -91,17 +110,43 @@ class BPETokenizer:
             ids.extend(self._cache[chunk])
         return ids
 
+    def decode(self, ids: list[int], show_special: bool = False) -> str:
+        # data =  b"".join(self.vocab[i] for i in ids if i not in self.special_ids)
+        # return data.decode("utf-8", errors="replace")
+
+        id_to_special = {v: k for k, v in self.special_to_id.items()}
+        parts = []
+        for i in ids:
+            if i in id_to_special:
+                if show_special:
+                    parts.append(id_to_special[i].encode("utf-8"))
+            else:
+                parts.append(self.vocab[i])
+        return b"".join(parts).decode("utf-8", errors="replace")
+
     def _encode_chunk(self, ids: list[int]) -> list[int]:
         while len(ids) >= 2:
             # Of the adjacent pairs in this chunk, find the one learned earliest
             pair = min(pairwise(ids), key=lambda p: self.merges.get(p, float("inf")))
             if pair not in self.merges:
-                break                     # no adjacent pair was ever merged in training
+                break  # no adjacent pair was ever merged in training
             ids = merge(ids, pair, self.merges[pair])
         return ids
 
-    def decode(self, ids: list[int]) -> str:
-        return b"".join(self.vocab[i] for i in ids).decode("utf-8", errors="replace")
+    def _assign_special_ids(self) -> None:
+        if not self.merges:
+            raise ValueError("No merge dictionary loaded")
+
+        base = self.utf8_offset + len(self.merges)
+        self.special_to_id = {
+            tok: base + i for i, tok in enumerate(self.special_tokens)
+        }
+        self.special_ids = set(self.special_to_id.values())
+
+        self.pad_id = self.special_to_id["<pad>"]
+        self.eos_id = self.special_to_id["<eos>"]
+        self.en_id = self.special_to_id["<2en>"]
+        self.es_id = self.special_to_id["<2es>"]
 
     def save(self, path) -> None:
         """
@@ -114,11 +159,12 @@ class BPETokenizer:
             raise ValueError("Cannot save an untrained tokenizer")
 
         state = {
-            "version": 1,
+            "version": 2,
             "pattern": self.pat.pattern,
             # Dicts keep insertion order, so this list is in training order.
             # The merge at index i created token utf8_offset + i.
             "merges": [[a, b] for (a, b) in self.merges],
+            "special_tokens": self.special_tokens
         }
         with open(path, "w", encoding="utf-8") as f:
             # Compact output: no indentation or spaces after separators
@@ -132,10 +178,12 @@ class BPETokenizer:
         with open(path, "r", encoding="utf-8") as f:
             state = json.load(f)
 
-        if state.get("version") != 1:
-            raise ValueError(f"Unsupported tokenizer file version: {state.get('version')}")
+        if state.get("version") not in (1, 2):
+            raise ValueError(
+                f"Unsupported tokenizer file version: {state.get('version')}"
+            )
 
-        tok = cls()
+        tok = cls(special_tokens=state.get("special_tokens"))
         tok.pat = re.compile(state["pattern"])
 
         # Replay the merges in order, rebuilding merges and vocab exactly as train() did
@@ -145,5 +193,8 @@ class BPETokenizer:
                 raise ValueError(f"Merge {i} refers to an unknown token: ({a}, {b})")
             tok.merges[(a, b)] = new_id
             tok.vocab[new_id] = tok.vocab[a] + tok.vocab[b]
+
+        # And don't forget to load the special IDs
+        tok._assign_special_ids()
 
         return tok
