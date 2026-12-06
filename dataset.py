@@ -106,4 +106,29 @@ def corrupt_english(en: str, rng: random.Random) -> str:
 
     return en
 
+def build_batch(tok: BPETokenizer, pairs, rng: random.Random, p_corrupt: float, block_size: int) -> Batch:
+    """
+    Takes a set of raw pairs and randomly applied grammatical corruptions to the english component.
+    """
+    batch = []
+    for en, es in pairs:
+        if rng.random() < p_corrupt:
+            en_try = corrupt_english(en, rng)
+        else:
+            en_try = en
+        x, y = build_example(tok, en_try, es)
+        
+        # If corrupting the english string pushes the tokenized length over the 
+        # block size, then just use the normal input instead
+        if len(x) > block_size:
+            x, y = build_example(tok, en, es)
 
+        batch.append((x, y))
+    
+    return batch
+
+def filter_pairs(tok: BPETokenizer, pairs, block_size: int):
+    """
+    Filter out any pairs which would exceed the block size
+    """
+    return [(en, es) for en, es in pairs if len(build_example(tok, en, es)[0]) <= block_size]

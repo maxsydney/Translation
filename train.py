@@ -22,7 +22,7 @@ import sacrebleu
 import torch
 
 from translator.data_utils import read_pairs
-from translator.dataset import collate, load_examples
+from translator.dataset import build_batch, collate, load_examples, filter_pairs
 from translator.model import GeneralPurposeTransformer, GPTConfig
 from translator.tokenizer import BPETokenizer
 from translator.translate import translate
@@ -47,6 +47,7 @@ WARMUP_STEPS = 500
 GRAD_CLIP = 1.0
 N_CHRF = 2000  # val pairs translated for chrF at each eval
 N_SAMPLES = 5  # fixed val pairs printed at each eval
+P_CORRUPT = 0.2 # Probability of applying a grammatic error to the english string
 
 
 class JsonlLogger:
@@ -151,6 +152,7 @@ def main():
 
     torch.manual_seed(1)
     rng = random.Random(1)
+    aug_rng = random.Random(2)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     # TF32 matmuls on Ampere+ GPUs: a free speedup with no practical effect on accuracy
     torch.set_float32_matmul_precision("high")
@@ -170,7 +172,9 @@ def main():
     )
 
     # And load the training data
-    data = load_examples(tok, DATA_DIR / "train.tsv", block_size=config.block_size)
+    # Note: The training data is being loaded as raw strings rather than being tokenized now. That is so that
+    #       we can probabalistically apply grammatical errors to the strings in the train loop
+    train_pairs = filter_pairs(tok, read_pairs(DATA_DIR / "train.tsv"), block_size=config.block_size)
     val_data = load_examples(tok, DATA_DIR / "val.tsv", block_size=config.block_size)
 
     # Raw val pairs for the translation checks. val.tsv keeps Tatoeba's short-to-long
@@ -180,9 +184,9 @@ def main():
     chrf_pairs = random.Random(0).sample(val_pairs, N_CHRF)
     sample_pairs = chrf_pairs[:N_SAMPLES]
 
-    steps_per_epoch = math.ceil(len(data) / BATCH_SIZE)
+    steps_per_epoch = math.ceil(len(train_pairs) / BATCH_SIZE)
     print(
-        f"{len(data):,} train / {len(val_data):,} val examples | "
+        f"{len(train_pairs):,} train / {len(val_data):,} val examples | "
         f"{steps_per_epoch} steps per epoch | {args.max_steps / steps_per_epoch:.1f} epochs"
     )
 
@@ -208,6 +212,7 @@ def main():
         warmup_steps=WARMUP_STEPS,
         grad_clip=GRAD_CLIP,
         max_steps=args.max_steps,
+        p_corrupt=P_CORRUPT,
     )
 
     # Startup check: an untrained model should score about ln(vocab_size)
@@ -219,10 +224,11 @@ def main():
     best_chrf = -1.0
     running_loss, running_n = 0.0, 0
     t0 = time.perf_counter()
-    batch_iter = batches(data, BATCH_SIZE, rng)
+    batch_iter = batches(train_pairs, BATCH_SIZE, rng)
 
     for step in range(args.max_steps):
-        epoch, batch = next(batch_iter)
+        epoch, pairs = next(batch_iter)
+        batch = build_batch(tok, pairs, aug_rng, P_CORRUPT, config.block_size)
         X, Y = collate(batch, tok.pad_id)
         X, Y = X.to(device), Y.to(device)
 
