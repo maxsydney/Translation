@@ -27,23 +27,23 @@ from translator.model import GeneralPurposeTransformer, GPTConfig
 from translator.tokenizer import BPETokenizer
 from translator.translate import translate
 
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).parent / "data" / "prepared"
 CKPT_DIR = Path(__file__).parent / "checkpoints"
 
 # Model hyperparameters. vocab_size isn't here: it always comes from the tokenizer
 BLOCK_SIZE = 64  # 99.92% of train pairs fit; see the length percentiles
-D_MODEL = 384
-NUM_HEADS = 6
-NUM_LAYERS = 6
-DROPOUT = 0.2
+D_MODEL = 640
+NUM_HEADS = 10
+NUM_LAYERS = 8
+DROPOUT = 0.1
 BIAS = True
 
 # Training hyperparameters (starting points from TRANSLATION_ROADMAP.md section 6)
-BATCH_SIZE = 128
-PEAK_LR = 5e-4
+BATCH_SIZE = 256
+PEAK_LR = 4e-4
 MIN_LR = PEAK_LR * 0.1
 WEIGHT_DECAY = 0.1
-WARMUP_STEPS = 500
+WARMUP_STEPS = 2000
 GRAD_CLIP = 1.0
 N_CHRF = 2000  # val pairs translated for chrF at each eval
 N_SAMPLES = 5  # fixed val pairs printed at each eval

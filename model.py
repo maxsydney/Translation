@@ -134,6 +134,7 @@ class GeneralPurposeTransformer(nn.Module):
         # These weight initializations are needed due to the above tensor sharing for 
         # lm_head and token embedding weights
         nn.init.normal_(self.token_embedding_table.weight, mean=0.0, std=0.02)
+        nn.init.normal_(self.position_embedding_table.weight, mean=0.0, std=0.02)
         nn.init.zeros_(self.lm_head.bias)
 
     def forward(self, idx, targets=None):
