@@ -1,12 +1,15 @@
 """
-Train the BPE tokenizer on data/train.tsv and evaluate it on data/val.tsv.
+Train the BPE tokenizer on <data-dir>/train.tsv and evaluate it on <data-dir>/val.tsv.
 
 Usage:
-    python train_tokenizer.py                       # full run: 7740 merges -> data/bpe.json
+    python train_tokenizer.py                       # full run: 15996 merges -> data/bpe.json
+    python train_tokenizer.py --data-dir data/prepared --sample 1000000
+                                                    # 1M random pairs -> data/prepared/bpe.json
     python train_tokenizer.py --num-merges 500 \\
         --out data/bpe_small.json                   # quick check of the whole pipeline
 """
 import argparse
+import random
 import time
 from pathlib import Path
 
@@ -32,17 +35,28 @@ def compression(tok: BPETokenizer, sentences: list[str]) -> float:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--num-merges", type=int, default=7740,
-                        help="number of merges to learn (default: 7740, so vocab_size = 8000 with 4 special tokens)")
-    parser.add_argument("--out", type=Path, default=DATA_DIR / "bpe.json",
-                        help="where to save the trained tokenizer (default: data/bpe.json)")
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR,
+                        help="folder with train.tsv and val.tsv (default: data)")
+    parser.add_argument("--sample", type=int, default=None,
+                        help="train on a random sample of this many pairs (default: all of them)")
+    parser.add_argument("--seed", type=int, default=0, help="seed for --sample (default: 0)")
+    parser.add_argument("--num-merges", type=int, default=15996,
+                        help="number of merges to learn (default: 15996, so vocab_size = 16000 with 4 special tokens)")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="where to save the trained tokenizer (default: <data-dir>/bpe.json)")
     args = parser.parse_args()
+    out = args.out or args.data_dir / "bpe.json"
 
     # 1. Training data: English and Spanish sentences together, one per line.
     #    Only the train split, so val/test stay unseen by every part of the pipeline.
-    train_pairs = read_pairs(DATA_DIR / "train.tsv")
+    train_pairs = read_pairs(args.data_dir / "train.tsv")
+    n_total = len(train_pairs)
+    if args.sample is not None and args.sample < n_total:
+        # A random sample, not the first N lines: a prepared train.tsv is ordered by source.
+        # Own generator, so the sample is reproducible and the global random state untouched
+        train_pairs = random.Random(args.seed).sample(train_pairs, args.sample)
     text = "\n".join(s for pair in train_pairs for s in pair)
-    print(f"Training on {len(train_pairs):,} pairs ({len(text.encode('utf-8')):,} bytes), "
+    print(f"Training on {len(train_pairs):,} of {n_total:,} pairs ({len(text.encode('utf-8')):,} bytes), "
           f"{args.num_merges} merges...")
 
     # 2. Train and save
@@ -54,13 +68,13 @@ def main():
     if len(tok.merges) < args.num_merges:
         print(f"  (stopped early: no pair occurred more than once after {len(tok.merges)} merges)")
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    tok.save(args.out)
-    print(f"Saved to {args.out}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tok.save(out)
+    print(f"Saved to {out}")
 
     # 3. Evaluate the file on disk, not the object in memory
-    tok = BPETokenizer.load(args.out)
-    val_pairs = read_pairs(DATA_DIR / "val.tsv")
+    tok = BPETokenizer.load(out)
+    val_pairs = read_pairs(args.data_dir / "val.tsv")
     val_en = [en for en, _ in val_pairs]
     val_es = [es for _, es in val_pairs]
 

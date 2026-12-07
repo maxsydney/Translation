@@ -13,6 +13,10 @@ wheels/
 data/*.txt
 data/*.tsv
 
+# And improved data for the model, excluding the trained tokenizer
+data/prepared/*
+!data/prepared/bpe.json
+
 # Model checkpoints
 checkpoints/
 *.pt

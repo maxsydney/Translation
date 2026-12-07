@@ -19,4 +19,21 @@ dataset, which comes from the OpenSubtitles website (where users can submit subt
 The dataset can be downloaded from 
 `https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2018/moses/en-es.txt.zip`
 
+**Note**: I only used 10M lines of this dataset to avoid long training times. Once the dataset is extracted, use this command to randomly sample as many pairs as you like from the set
 
+```
+paste -d '\t' OpenSubtitles.en-es.en OpenSubtitles.en-es.es | shuf -n 3000000 > sample.tsv
+```
+
+I would recommend inspecting the sampled data and make sure that it looks OK. Most of the filtering that gets applied in the next section comes from reading the sampled translations and trying to figure out how best to remove what we don't want
+
+# Using More Data
+In the data directory there are two python scripts that can be used to generate the train, test and evaluation datasets.
+
+- `preprocess_dataset.py`
+    - This script takes data from supported sources and preprocesses it into a standard format. It currently supports data from Tatoeba and OpenSubtitles (i.e both sources listed in this file)
+- `prepare_data.py`
+    - This file takes one or more preprocessed dataset files, applied normalization and processing to remove artifacts which cause problems in training, and produced the train.tsv, test.tsv and val.tsv files
+
+# Training the Tokenizer
+The current implementation of the BPE tokenization algorithm is lacking several optimizations. For that reason I suggest training the tokenizer on a subset of the full processed dataset. I used 1_000_000 pairs from the dataset to generate a vocab size of 16k

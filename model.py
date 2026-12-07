@@ -127,6 +127,14 @@ class GeneralPurposeTransformer(nn.Module):
         self.ln_f = nn.LayerNorm(config.d_model)
 
         self.lm_head = nn.Linear(config.d_model, config.vocab_size)
+        # Tie the output layer weights to the tok emb table weights to reduce necessary parameters
+        # if it's good enough for openAI...
+        self.lm_head.weight = self.token_embedding_table.weight 
+        
+        # These weight initializations are needed due to the above tensor sharing for 
+        # lm_head and token embedding weights
+        nn.init.normal_(self.token_embedding_table.weight, mean=0.0, std=0.02)
+        nn.init.zeros_(self.lm_head.bias)
 
     def forward(self, idx, targets=None):
         # idx and targets are both (B, T)
