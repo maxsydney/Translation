@@ -43,7 +43,7 @@ Faster training of the tokenizer. It is very slow...
 ```
 "Incremental BPE training: maintain pair counts + an inverted index (pair → words) + a max-heap with lazy deletion; after each merge, update only the affected words. See Re-Pair (Larsson & Moffat 2000) and subword-nmt's learn_bpe.py."
 ```
-Once that improvement is made, implement the tokenizer in rust and use python bindings (use `Py03` and `maturin`) so that we don't have to wait 2 hours to train the tokenizer each time.
+Once that improvement is made, implement the tokenizer in rust and use python bindings (use `PyO3` and `maturin`) so that we don't have to wait 2 hours to train the tokenizer each time.
 
 # Speeding up training
 - Use length bucketing so that many of the pairs within a batch have similar length. This avoids mixing long and short pairs within a batch, and wasting a lot of time adding padding to the short pairs to match the length of the longest pair

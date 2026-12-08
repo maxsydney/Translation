@@ -19,6 +19,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 import sacrebleu
+
+# Avoid memory fragmentation
+import os
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 import torch
 
 from translator.data_utils import read_pairs
@@ -31,7 +36,7 @@ DATA_DIR = Path(__file__).parent / "data" / "prepared"
 CKPT_DIR = Path(__file__).parent / "checkpoints"
 
 # Model hyperparameters. vocab_size isn't here: it always comes from the tokenizer
-BLOCK_SIZE = 64  # 99.92% of train pairs fit; see the length percentiles
+BLOCK_SIZE = 80  # Fits 99% of training inputs
 D_MODEL = 640
 NUM_HEADS = 10
 NUM_LAYERS = 8

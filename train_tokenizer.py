@@ -41,7 +41,8 @@ def main():
                         help="train on a random sample of this many pairs (default: all of them)")
     parser.add_argument("--seed", type=int, default=0, help="seed for --sample (default: 0)")
     parser.add_argument("--num-merges", type=int, default=15996,
-                        help="number of merges to learn (default: 15996, so vocab_size = 16000 with 4 special tokens)")
+                        help="number of merges to learn (default: 15996, so vocab_size = 256 bytes + 15996 "
+                             "merges + 4 special tokens = 16256)")
     parser.add_argument("--out", type=Path, default=None,
                         help="where to save the trained tokenizer (default: <data-dir>/bpe.json)")
     args = parser.parse_args()
@@ -62,7 +63,7 @@ def main():
     # 2. Train and save
     tok = BPETokenizer()
     start = time.perf_counter()
-    tok.train(text, args.num_merges)
+    tok.train_better(text, args.num_merges, progress=True)
     elapsed = time.perf_counter() - start
     print(f"Learned {len(tok.merges)} merges in {elapsed:.1f}s")
     if len(tok.merges) < args.num_merges:

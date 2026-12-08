@@ -1,7 +1,9 @@
 import json
 import regex as re
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import pairwise
+
+from tqdm import tqdm
 
 
 def merge(ids, pair, new_id):
@@ -44,22 +46,25 @@ class BPETokenizer:
             r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
         )
 
-    def train(self, text: str, num_merges=50):
+    def train(self, text: str, num_merges=50, progress: bool = False):
         if self.merges:
             raise ValueError("Model is already trained")
 
         # Split the input text into chunks
         chunks = self.pat.findall(text)
 
-        # Count duoplicates so each unique chunk is only processed once
+        # Count duplicates so each unique chunk is only processed once
         chunk_freqs = Counter(chunks)
 
         # Encode each unique chunk into UTF-8 byte IDs
         words = [list(c.encode("utf-8")) for c in chunk_freqs]
         freqs = list(chunk_freqs.values())
 
-        # Run the merge loop
-        for new_id in range(self.utf8_offset, self.utf8_offset + num_merges):
+        # Run the merge loop. The bar is closed after the loop, so an early break
+        # still leaves the terminal on a fresh line
+        bar = tqdm(range(self.utf8_offset, self.utf8_offset + num_merges),
+                   desc="merges", unit="merge", disable=not progress)
+        for new_id in bar:
             counts = Counter()
 
             for ids, f in zip(words, freqs):
@@ -78,12 +83,90 @@ class BPETokenizer:
             if counts[pair] == 1:
                 break
 
+            # Show how often the winning pair occurs: training stops when this reaches 1
+            bar.set_postfix(count=counts[pair], refresh=False)
+
             # Add the new pair to the list of merges
             self.merges[pair] = new_id
 
             # And add the new token to the vocab, by looking up the existing ids in the vocab
             self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
             words = [merge(ids, pair, new_id) for ids in words]
+        bar.close()
+
+        # And don't forget to load the special IDs
+        self._assign_special_ids()
+
+    def train_better(self, text: str, num_merges=50, progress: bool = False):
+        if self.merges:
+            raise ValueError("Model is already trained")
+
+        # Split the input text into chunks
+        chunks = self.pat.findall(text)
+
+        # Count duplicates so each unique chunk is only processed once
+        chunk_freqs = Counter(chunks)
+
+        # Encode each unique chunk into UTF-8 byte IDs
+        words = [list(c.encode("utf-8")) for c in chunk_freqs]
+        freqs = list(chunk_freqs.values())
+
+        # Generate the list of counts once
+        counts = Counter()
+        where = defaultdict(set)
+        for i, (ids, f) in enumerate(zip(words, freqs)):
+            for pair in pairwise(ids):
+                # Add the frequency of the chunk each time to avoid needing
+                # to process duplicate chunks. Neat!
+                counts[pair] += f
+                where[pair].add(i)
+
+        # Run the merge loop. The bar is closed after the loop, so an early break
+        # still leaves the terminal on a fresh line
+        bar = tqdm(range(self.utf8_offset, self.utf8_offset + num_merges),
+                   desc="merges", unit="merge", disable=not progress)
+        for new_id in bar:
+            # If nothing left in counts, break out
+            if not counts:
+                break
+
+            # Take the pair with the highest count and merge it 
+            # Tiebreaker for equal counts
+            pair = min(counts, key=lambda p: (-counts[p], p))
+
+            # Quit if no further merges are possible
+            if counts[pair] <= 1:
+                break
+
+            # Show how often the winning pair occurs: training stops when this reaches 1
+            bar.set_postfix(count=counts[pair], refresh=False)
+
+            # Now for each chunk containing this pair, subtract each of its pairs from
+            # counts, scaled by that chunks frequency
+            for idx in where[pair]:
+                for p in pairwise(words[idx]):
+                    counts[p] -= freqs[idx]
+
+                    # And now since it no longer can win a merge, remove it from counts
+                    # to speed up the search. Also pop from the where dict bc why not?
+                    if counts[p] == 0:
+                        del counts[p]
+                        where.pop(p, None)
+
+                # Now merge the new pair in the word
+                words[idx] = merge(words[idx], pair, new_id)
+                    
+                # Now recount the pairs and update the totals
+                for p in pairwise(words[idx]):
+                    counts[p] += freqs[idx]
+                    where[p].add(idx)
+
+            # Add the new pair to the list of merges
+            self.merges[pair] = new_id
+
+            # And add the new token to the vocab, by looking up the existing ids in the vocab
+            self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
+        bar.close()
 
         # And don't forget to load the special IDs
         self._assign_special_ids()
