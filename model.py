@@ -158,17 +158,27 @@ class GeneralPurposeTransformer(nn.Module):
 
         x = self.blocks(tok + pos)  # (B, T, C)
         x = self.ln_f(x)
+
+        if targets is None:
+            # Inference: only the last position's logits are needed to pick the next token,
+            # so skip projecting the other T-1 positions onto the vocabulary. lm_head is the
+            # largest matmul per position (C x vocab_size), and this also avoids allocating
+            # a (B, T, vocab_size) tensor only to throw most of it away. Indexing with [-1]
+            # rather than -1 keeps the time dimension, so callers still get (B, 1, vocab_size)
+            # and can use logits[:, -1, :] unchanged.
+            logits = self.lm_head(x[:, [-1], :])  # (B, 1, vocab_size)
+            return logits, None
+
+        # Training: every position predicts its next token, so all T logits are needed
         logits = self.lm_head(x)  # (B, T, vocab_size)
 
-        loss = None
-        if targets is not None:
-            # Flatten the first 2 dimensions (B*T, C), so that it works with cross_entropy
-            loss = F.cross_entropy(
-                logits.view(B * T, -1),
-                targets.view(B * T),
-                ignore_index=-100,
-                label_smoothing=label_smoothing,
-            )
+        # Flatten the first 2 dimensions (B*T, C), so that it works with cross_entropy
+        loss = F.cross_entropy(
+            logits.view(B * T, -1),
+            targets.view(B * T),
+            ignore_index=-100,
+            label_smoothing=label_smoothing,
+        )
 
         return logits, loss
 
