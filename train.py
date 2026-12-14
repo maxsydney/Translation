@@ -302,6 +302,20 @@ def main():
                     val_chrf=chrf,
                 )
                 print(f"  saved new best (chrF {chrf:.1f}) to {args.out}")
+
+            # Also keep the final model. Late in a run, chrF changes less between evals
+            # than its noise, so the best-chrF checkpoint is often just a lucky eval
+            if step + 1 == args.max_steps:
+                final_out = args.out.with_stem(f"{args.out.stem}_final")
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                model.save(
+                    final_out,
+                    tokenizer=str(DATA_DIR / "bpe.json"),
+                    step=step + 1,
+                    val_loss=vl,
+                    val_chrf=chrf,
+                )
+                print(f"  saved final model (chrF {chrf:.1f}) to {final_out}")
             print()
 
     logger.close()
