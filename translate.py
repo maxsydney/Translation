@@ -37,11 +37,10 @@ def translate(model: GeneralPurposeTransformer, tok: BPETokenizer, en: str) -> t
 
     was_training = model.training
     model.eval()
-    out = model.generate(idx, max_new_tokens=budget, eos_tok=tok.eos_id, greedy=True)
+    out, _, finished = model.generate(idx, max_new_tokens=budget, eos_tok=tok.eos_id, n_beams=6, alpha=0.6)
     model.train(was_training)
 
     # generate() stops before appending <eos>, so fewer new tokens than the budget
     # means the model finished on its own
     new_ids = out[0, len(prompt):].tolist()
-    finished = len(new_ids) < budget
     return tok.decode(new_ids), finished

@@ -177,37 +177,71 @@ class GeneralPurposeTransformer(nn.Module):
         self,
         idx,
         max_new_tokens,
-        temperature=1.0,
-        top_k=None,
-        eos_tok=None,
-        greedy=False,
+        eos_tok,
+        n_beams=1,
+        alpha=0.6
     ):
         """
         Generate a series of tokens until the eos_tok is produced, or max_new_tokens limit is hit
         """
 
-        if eos_tok is not None:
-            assert idx.size(0) == 1, (
-                "stopping at eos_id currently supports one sequence (B=1)"
-            )
+        assert idx.size(0) == 1, (
+            "stopping at eos_id currently supports one sequence (B=1)"
+        )
 
-        for _ in range(max_new_tokens):
-            logits, _ = self(idx[:, -self.config.block_size :])
-            logits = logits[:, -1, :] / temperature
-            if greedy:
-                idx_next = logits.argmax(dim=-1, keepdim=True)  # (B, 1)
-            else:
-                if top_k is not None:
-                    v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
-                    logits[logits < v[:, [-1]]] = float("-inf")
-                idx_next = torch.multinomial(F.softmax(logits, dim=-1), num_samples=1)
+        seqs = idx
+        running_scores = torch.zeros(1, device=idx.device)
+        finished = []
 
-            # Break when we have reached the end of the stream
-            if eos_tok is not None and idx_next.item() == eos_tok:
+        for n in range(max_new_tokens):
+            # Crop to the last block_size tokens, because that's the size of the positional embeddings
+            logits, _ = self(seqs[:, -self.config.block_size :]) 
+            logits = logits[:, -1, :] # Cast to (k, V)
+
+            p_next = F.log_softmax(logits, dim=1)
+            candidate_scores = running_scores[:, None] + p_next
+
+            # Flatten and take the top 2k candidates
+            top_scores, flat_idx = torch.topk(candidate_scores.flatten(), k=2*n_beams)
+
+            # Find the parent candidate, and the token to append to it, for each of the top scorers
+            V = p_next.size(-1)
+            parent_candidate = flat_idx // V # V is vocab size, so int div tells us which parent this score corresponds to
+            next_tok = flat_idx % V # And the remaineder is the tok idx
+
+            # Now, sort the 2K candidates into finished and live
+            live = []
+            for i in range(2 * n_beams):
+                if next_tok[i] == eos_tok:
+                    # This candidate has finished. Add it to finished array
+                    norm_factor = ((5 + n + 1) / 6)**alpha # Add reference
+                    normalized = top_scores[i] / norm_factor
+                    finished.append((seqs[parent_candidate[i]], normalized))
+                else:
+                    # This candidate is still going. Remember the index
+                    live.append(i)
+
+                if len(live) >= n_beams:
+                    break
+            
+            # Build the new beam from live survivors
+            seqs = torch.cat((seqs[parent_candidate[live]], next_tok[live][:, None]), dim=1) # [k, T+1]
+            running_scores = top_scores[live]
+
+            # Break when we have reached the end of the stream, or all candidates are done
+            if len(finished) >= n_beams:
                 break
 
-            idx = torch.cat((idx, idx_next), dim=1)
-        return idx
+        # Sort the finished sequences and return the best
+        if finished:
+            best_seq, best_score = max(finished, key=lambda f: f[1].item())
+            completed = True
+        else:
+            best_seq = seqs[0]
+            best_score = running_scores[0] / (((5 + max_new_tokens) / 6) ** alpha)
+            completed = False
+
+        return best_seq[None, :], best_score.item(), completed
 
     def save(self, path, **extra):
         torch.save(
