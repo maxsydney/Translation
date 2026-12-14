@@ -1,3 +1,4 @@
+import heapq
 import json
 import regex as re
 from collections import Counter, defaultdict
@@ -121,18 +122,31 @@ class BPETokenizer:
                 counts[pair] += f
                 where[pair].add(i)
 
+        # A heap of (-count, pair), so heap[0] is always the pair with the highest
+        # count, with ties going to the smallest pair (the same order as train()).
+        # heapq can't update an entry in place, so when a count changes we push a
+        # new entry and skip the outdated one when it reaches the top
+        heap = [(-c, p) for p, c in counts.items()]
+        heapq.heapify(heap)
+
         # Run the merge loop. The bar is closed after the loop, so an early break
         # still leaves the terminal on a fresh line
         bar = tqdm(range(self.utf8_offset, self.utf8_offset + num_merges),
                    desc="merges", unit="merge", disable=not progress)
         for new_id in bar:
-            # If nothing left in counts, break out
-            if not counts:
-                break
+            # Take the pair with the highest count. An entry is current only if its
+            # count still matches counts; anything else is outdated and discarded.
+            # Deleted pairs read as 0, which never matches, since 0 is never pushed
+            pair = None
+            while heap:
+                neg_count, candidate = heapq.heappop(heap)
+                if counts.get(candidate, 0) == -neg_count:
+                    pair = candidate
+                    break
 
-            # Take the pair with the highest count and merge it 
-            # Tiebreaker for equal counts
-            pair = min(counts, key=lambda p: (-counts[p], p))
+            # If the heap ran out, no pairs are left at all
+            if pair is None:
+                break
 
             # Quit if no further merges are possible
             if counts[pair] <= 1:
@@ -141,11 +155,17 @@ class BPETokenizer:
             # Show how often the winning pair occurs: training stops when this reaches 1
             bar.set_postfix(count=counts[pair], refresh=False)
 
+            # Every pair whose count goes up or down in this merge. Each needs a new
+            # heap entry afterwards, decreases included: otherwise its only entry
+            # holds the old count, gets discarded as outdated, and the pair is lost
+            changed = set()
+
             # Now for each chunk containing this pair, subtract each of its pairs from
             # counts, scaled by that chunks frequency
             for idx in where[pair]:
                 for p in pairwise(words[idx]):
                     counts[p] -= freqs[idx]
+                    changed.add(p)
 
                     # And now since it no longer can win a merge, remove it from counts
                     # to speed up the search. Also pop from the where dict bc why not?
@@ -160,6 +180,13 @@ class BPETokenizer:
                 for p in pairwise(words[idx]):
                     counts[p] += freqs[idx]
                     where[p].add(idx)
+                    changed.add(p)
+
+            # Push each changed pair once, with its final count. Pairs that reached 0
+            # were deleted from counts and can never win again, so they get no entry
+            for p in changed:
+                if p in counts:
+                    heapq.heappush(heap, (-counts[p], p))
 
             # Add the new pair to the list of merges
             self.merges[pair] = new_id

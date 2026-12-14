@@ -48,3 +48,18 @@ Once that improvement is made, implement the tokenizer in rust and use python bi
 # Speeding up training
 - Use length bucketing so that many of the pairs within a batch have similar length. This avoids mixing long and short pairs within a batch, and wasting a lot of time adding padding to the short pairs to match the length of the longest pair
 - Compile the model with torch.compile
+
+
+# Future Improvements
+- Implement beam search for inference
+    - Doesn't affect training so can be implemented on currently trained model
+    - Normalize the score against sequence length, so that the search doesn't bias toward shorter translations
+- Understand why training loss is much higher than val loss (2.43 vs 1.25 on last training run)
+    - Dropout on the training run should bump this up a little, but configured at 0.1 this is not likely the whole story
+    - Similarly, the model is trained on data with corruption enabled. This was important for the perfect grammar used in the Tatoeba dataset, but because less important when the OpenSubtitles dataset was added, since it naturally includes grammar and spelling errors
+    - The training dataset is made up of 98% OpenSubtitles samples, where the val dataset is only 77% (the rest being Tatoeba)
+        - Likely the Tatoeba samples in the val dataset are easier/shorter, so the model scores better on them
+    - Try running `val_loss` over the train and val datasets for only OpenSubtitles. Expect to see the same score if the train/val mix hypothesis is the correct one
+- Implement gradient accumulation, so that a larger model can be trained on my local GPU
+    - Current model size (50M params) is very close to using all available VRAM in training
+    - Gradient accumulation allows expanding model size to ~150M parameters and still run on my 4070 12GB VRAM
