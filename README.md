@@ -45,6 +45,19 @@ Faster training of the tokenizer. It is very slow...
 ```
 Once that improvement is made, implement the tokenizer in rust and use python bindings (use `PyO3` and `maturin`) so that we don't have to wait 2 hours to train the tokenizer each time.
 
+# Training the Model
+The file `train.py` is set up to execute a training run on the model. It will store checkpoints every `--eval-interval`, overwriting the previous best checkpoint if the current model's chrF score is better than the existing checkpoint. It expects to find train.tsv, val.tsv and test.tsv in a hardcoded location (./data/prepared), relative to the project root. 
+
+```
+python train.py --max-steps=10000 --eval-interval=1000 --log-interval=100 --out=checkpoints/best.pt --log=checkpoints/log.jsonl
+```
+
+Once completed, plot the training performance plots with
+
+```
+python plot_training.py checkpoints/log.jsonl --show
+```
+
 # Speeding up training
 - Use length bucketing so that many of the pairs within a batch have similar length. This avoids mixing long and short pairs within a batch, and wasting a lot of time adding padding to the short pairs to match the length of the longest pair
 - Compile the model with torch.compile

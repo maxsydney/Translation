@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 
 import matplotlib
+from matplotlib import style
+style.use('ggplot')
 
 CKPT_DIR = Path(__file__).parent / "checkpoints"
 
@@ -70,10 +72,14 @@ def main():
 
         # Loss: train as a thin line (noisy, logged often), val as markers (fewer points)
         steps, vals = column(rows["train"], "train_loss")
-        ax_loss.plot(steps, vals, color=color, alpha=0.5, linewidth=1, label=f"{name}train")
+        ax_loss.plot(steps, vals, color=color, alpha=0.5, linewidth=1, label=f"{name}train (smoothed)")
         steps, vals = column(rows["eval"], "val_loss")
         ax_loss.plot(steps, vals, color=color, marker="o", markersize=3, linewidth=2,
                      label=f"{name}val")
+        steps, vals = column(rows["eval"], "train_eval_loss")
+        if vals:  # older logs don't have this field
+            ax_loss.plot(steps, vals, color=color, linestyle="--", marker="x", markersize=4,
+                         label=f"{name}train eval")
 
         steps, vals = column(rows["eval"], "val_chrf")
         ax_chrf.plot(steps, vals, color=color, marker="o", markersize=3, label=f"{name}val chrF")

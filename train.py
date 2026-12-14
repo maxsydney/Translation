@@ -28,7 +28,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import torch
 
 from translator.data_utils import read_pairs
-from translator.dataset import build_batch, collate, load_examples, filter_pairs
+from translator.dataset import build_batch, collate, load_examples, filter_pairs, build_example
 from translator.model import GeneralPurposeTransformer, GPTConfig
 from translator.tokenizer import BPETokenizer
 from translator.translate import translate
@@ -55,6 +55,7 @@ N_CHRF = 2000  # val pairs translated for chrF at each eval
 N_SAMPLES = 5  # fixed val pairs printed at each eval
 P_CORRUPT = 0.2  # Probability of applying a grammatic error to the english string
 LABEL_SMOOTHING = 0.1
+TRAIN_EVAL_SIZE = 20000 # Number of pairs used for static train loss evaluation
 
 
 class JsonlLogger:
@@ -192,6 +193,14 @@ def main():
     )
     val_data = load_examples(tok, DATA_DIR / "val.tsv", block_size=config.block_size)
 
+    # And generate a static dataset similar to val_data, from the training data, which
+    # can be used to evaluate train loss with smoothing disabled at each eval step
+    # Tokenize once, since this will never be changing
+    train_eval = [
+        build_example(tok, en, es)
+        for en, es in random.Random(0).sample(train_pairs, TRAIN_EVAL_SIZE)
+    ]
+
     # Raw val pairs for the translation checks. val.tsv keeps Tatoeba's short-to-long
     # order, so take a fixed random sample: the first N would only be the shortest
     # sentences. A fixed sample (own seed) keeps scores comparable between evals and runs
@@ -232,11 +241,12 @@ def main():
 
     # Startup check: an untrained model should score about ln(vocab_size)
     init_loss = val_loss(model, val_data, tok.pad_id, device, 0.0)
+    train_eval_loss = val_loss(model, train_eval, tok.pad_id, device, 0.0)
     print(
         f"initial val loss {init_loss:.3f} (expect ≈ ln({tok.vocab_size}) = "
         f"{math.log(tok.vocab_size):.3f})"
     )
-    logger.log(event="eval", step=0, val_loss=init_loss)
+    logger.log(event="eval", step=0, val_loss=init_loss, train_eval_loss=train_eval_loss)
 
     best_chrf = -1.0
     running_loss, running_n = 0.0, 0
@@ -286,15 +296,17 @@ def main():
 
         if (step + 1) % args.eval_interval == 0 or step + 1 == args.max_steps:
             vl = val_loss(model, val_data, tok.pad_id, device, 0.0)
+            tl = val_loss(model, train_eval, tok.pad_id, device, 0.0)
             chrf, unfinished = evaluate_translations(model, tok, chrf_pairs)
             print(
-                f"\n=== eval @ step {step + 1} | val loss {vl:.3f} | val chrF {chrf:.1f} | "
+                f"\n=== eval @ step {step + 1} | val loss {vl:.3f} | train eval loss {tl:.3f} | val chrF {chrf:.1f} | "
                 f"{unfinished}/{len(chrf_pairs)} without <eos> ==="
             )
             logger.log(
                 event="eval",
                 step=step + 1,
                 val_loss=vl,
+                train_eval_loss=tl,
                 val_chrf=chrf,
                 unfinished=unfinished,
                 time=time.perf_counter() - t0,
