@@ -129,6 +129,17 @@ def build_batch(tok: BPETokenizer, pairs, rng: random.Random, p_corrupt: float, 
 
 def filter_pairs(tok: BPETokenizer, pairs, block_size: int):
     """
-    Filter out any pairs which would exceed the block size
+    Filter out any pairs which would exceed the block size. If they can't possibly
+    exceed the block_size (based on byte count), then we can skip tokenizing the
+    strings since they must fit
     """
-    return [(en, es) for en, es in pairs if len(build_example(tok, en, es)[0]) <= block_size]
+
+    def fits(en: str, es: str) -> bool:
+        # A token is at least one byte, so the total length of the tokenized
+        # promp is <= total number of bytes, + 2 (for the special language tokens)
+        if len(en.encode('utf-8')) + len(es.encode('utf=8')) + 2 <= block_size:
+            return True
+        return len(build_example(tok, en, es)[0]) <= block_size
+
+    return [(en, es) for en, es in pairs if fits(en, es)]
+        
