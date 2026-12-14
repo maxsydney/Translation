@@ -22,6 +22,7 @@ import sacrebleu
 
 # Avoid memory fragmentation
 import os
+
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import torch
@@ -52,7 +53,8 @@ WARMUP_STEPS = 2000
 GRAD_CLIP = 1.0
 N_CHRF = 2000  # val pairs translated for chrF at each eval
 N_SAMPLES = 5  # fixed val pairs printed at each eval
-P_CORRUPT = 0.2 # Probability of applying a grammatic error to the english string
+P_CORRUPT = 0.2  # Probability of applying a grammatic error to the english string
+LABEL_SMOOTHING = 0.1
 
 
 class JsonlLogger:
@@ -104,11 +106,13 @@ def autocast(device: str):
     and the optimizer stay in fp32. bf16 has fp32's exponent range, so unlike fp16
     it needs no GradScaler. On CPU this does nothing.
     """
-    return torch.autocast(device_type=device, dtype=torch.bfloat16, enabled=device == "cuda")
+    return torch.autocast(
+        device_type=device, dtype=torch.bfloat16, enabled=device == "cuda"
+    )
 
 
 @torch.no_grad()
-def val_loss(model, examples, pad_id: int, device) -> float:
+def val_loss(model, examples, pad_id: int, device, label_smoothing: float) -> float:
     """
     Mean loss per trained token over the whole val set.
 
@@ -121,7 +125,7 @@ def val_loss(model, examples, pad_id: int, device) -> float:
         X, Y = collate(examples[i : i + BATCH_SIZE], pad_id)
         X, Y = X.to(device), Y.to(device)
         with autocast(device):
-            _, loss = model(X, Y)
+            _, loss = model(X, Y, label_smoothing=label_smoothing)
         n = (Y != -100).sum().item()
         total += loss.item() * n
         n_tokens += n
@@ -151,8 +155,12 @@ def main():
     parser.add_argument("--eval-interval", type=int, default=1_000)
     parser.add_argument("--log-interval", type=int, default=100)
     parser.add_argument("--out", type=Path, default=CKPT_DIR / "best.pt")
-    parser.add_argument("--log", type=Path, default=CKPT_DIR / "log.jsonl",
-                        help="where to write the metrics log (default: checkpoints/log.jsonl)")
+    parser.add_argument(
+        "--log",
+        type=Path,
+        default=CKPT_DIR / "log.jsonl",
+        help="where to write the metrics log (default: checkpoints/log.jsonl)",
+    )
     args = parser.parse_args()
 
     torch.manual_seed(1)
@@ -179,7 +187,9 @@ def main():
     # And load the training data
     # Note: The training data is being loaded as raw strings rather than being tokenized now. That is so that
     #       we can probabalistically apply grammatical errors to the strings in the train loop
-    train_pairs = filter_pairs(tok, read_pairs(DATA_DIR / "train.tsv"), block_size=config.block_size)
+    train_pairs = filter_pairs(
+        tok, read_pairs(DATA_DIR / "train.tsv"), block_size=config.block_size
+    )
     val_data = load_examples(tok, DATA_DIR / "val.tsv", block_size=config.block_size)
 
     # Raw val pairs for the translation checks. val.tsv keeps Tatoeba's short-to-long
@@ -221,9 +231,11 @@ def main():
     )
 
     # Startup check: an untrained model should score about ln(vocab_size)
-    init_loss = val_loss(model, val_data, tok.pad_id, device)
-    print(f"initial val loss {init_loss:.3f} (expect ≈ ln({tok.vocab_size}) = "
-          f"{math.log(tok.vocab_size):.3f})")
+    init_loss = val_loss(model, val_data, tok.pad_id, device, 0.0)
+    print(
+        f"initial val loss {init_loss:.3f} (expect ≈ ln({tok.vocab_size}) = "
+        f"{math.log(tok.vocab_size):.3f})"
+    )
     logger.log(event="eval", step=0, val_loss=init_loss)
 
     best_chrf = -1.0
@@ -245,7 +257,7 @@ def main():
             group["lr"] = lr
 
         with autocast(device):
-            _, loss = model(X, Y)
+            _, loss = model(X, Y, LABEL_SMOOTHING)
         opti.zero_grad(set_to_none=True)
         loss.backward()
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
@@ -273,7 +285,7 @@ def main():
             running_loss, running_n = 0.0, 0
 
         if (step + 1) % args.eval_interval == 0 or step + 1 == args.max_steps:
-            vl = val_loss(model, val_data, tok.pad_id, device)
+            vl = val_loss(model, val_data, tok.pad_id, device, 0.0)
             chrf, unfinished = evaluate_translations(model, tok, chrf_pairs)
             print(
                 f"\n=== eval @ step {step + 1} | val loss {vl:.3f} | val chrF {chrf:.1f} | "
@@ -289,7 +301,9 @@ def main():
             )
             for en, es in sample_pairs:
                 hyp, finished = translate(model, tok, en)
-                print(f"  EN:  {en}\n  REF: {es}\n  OUT: {hyp}\n{'' if finished else '  [no <eos>]'}")
+                print(
+                    f"  EN:  {en}\n  REF: {es}\n  OUT: {hyp}\n{'' if finished else '  [no <eos>]'}"
+                )
 
             if chrf > best_chrf:
                 best_chrf = chrf

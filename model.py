@@ -40,14 +40,18 @@ class MultiHeadAttention(nn.Module):
 
     def __init__(self, config: GPTConfig):
         super().__init__()
-        assert config.d_model % config.num_heads == 0, "d_model must divide evenly into heads"
+        assert config.d_model % config.num_heads == 0, (
+            "d_model must divide evenly into heads"
+        )
         self.num_heads = config.num_heads
         self.head_size = config.head_size
 
         # q, k and v for every head in one matmul: d_model -> 3 * d_model
         self.qkv = nn.Linear(config.d_model, 3 * config.d_model, bias=False)
         self.proj = nn.Linear(config.d_model, config.d_model)
-        self.attn_dropout = config.dropout  # a probability: SDPA applies it to the weights
+        self.attn_dropout = (
+            config.dropout
+        )  # a probability: SDPA applies it to the weights
         self.resid_dropout = nn.Dropout(config.dropout)
 
     def forward(self, x):
@@ -65,7 +69,9 @@ class MultiHeadAttention(nn.Module):
         # Causal attention for all heads at once. is_causal=True replaces the tril mask.
         # Dropout on the attention weights only while training.
         out = F.scaled_dot_product_attention(
-            q, k, v,
+            q,
+            k,
+            v,
             is_causal=True,
             dropout_p=self.attn_dropout if self.training else 0.0,
         )  # (B, num_heads, T, head_size)
@@ -129,15 +135,15 @@ class GeneralPurposeTransformer(nn.Module):
         self.lm_head = nn.Linear(config.d_model, config.vocab_size)
         # Tie the output layer weights to the tok emb table weights to reduce necessary parameters
         # if it's good enough for openAI...
-        self.lm_head.weight = self.token_embedding_table.weight 
-        
-        # These weight initializations are needed due to the above tensor sharing for 
+        self.lm_head.weight = self.token_embedding_table.weight
+
+        # These weight initializations are needed due to the above tensor sharing for
         # lm_head and token embedding weights
         nn.init.normal_(self.token_embedding_table.weight, mean=0.0, std=0.02)
         nn.init.normal_(self.position_embedding_table.weight, mean=0.0, std=0.02)
         nn.init.zeros_(self.lm_head.bias)
 
-    def forward(self, idx, targets=None):
+    def forward(self, idx, targets=None, label_smoothing=0.0):
         # idx and targets are both (B, T)
         B, T = idx.shape
 
@@ -157,24 +163,39 @@ class GeneralPurposeTransformer(nn.Module):
         loss = None
         if targets is not None:
             # Flatten the first 2 dimensions (B*T, C), so that it works with cross_entropy
-            loss = F.cross_entropy(logits.view(B * T, -1), targets.view(B * T), ignore_index=-100, label_smoothing=0.1 if self.training else 0.0)
+            loss = F.cross_entropy(
+                logits.view(B * T, -1),
+                targets.view(B * T),
+                ignore_index=-100,
+                label_smoothing=label_smoothing,
+            )
 
         return logits, loss
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, eos_tok=None, greedy=False):
+    def generate(
+        self,
+        idx,
+        max_new_tokens,
+        temperature=1.0,
+        top_k=None,
+        eos_tok=None,
+        greedy=False,
+    ):
         """
         Generate a series of tokens until the eos_tok is produced, or max_new_tokens limit is hit
         """
 
         if eos_tok is not None:
-            assert idx.size(0) == 1, "stopping at eos_id currently supports one sequence (B=1)"
+            assert idx.size(0) == 1, (
+                "stopping at eos_id currently supports one sequence (B=1)"
+            )
 
         for _ in range(max_new_tokens):
             logits, _ = self(idx[:, -self.config.block_size :])
             logits = logits[:, -1, :] / temperature
             if greedy:
-                idx_next = logits.argmax(dim=-1, keepdim=True) # (B, 1)
+                idx_next = logits.argmax(dim=-1, keepdim=True)  # (B, 1)
             else:
                 if top_k is not None:
                     v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
