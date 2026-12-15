@@ -14,9 +14,15 @@ from translator.model import GeneralPurposeTransformer
 from translator.tokenizer import BPETokenizer
 
 
-def translate(model: GeneralPurposeTransformer, tok: BPETokenizer, en: str) -> tuple[str, bool]:
+def translate(
+    model: GeneralPurposeTransformer,
+    tok: BPETokenizer,
+    en: str,
+    n_beams: int = 6,
+    alpha: float = 0.6,
+) -> tuple[str, bool]:
     """
-    Greedy-decode a Spanish translation of one English sentence.
+    Beam-search a Spanish translation of one English sentence. n_beams=1 is greedy.
         - NFC-normalizes the input, as prepare_data.py did for the training data
         - Never generates past block_size, so generate() never crops the prompt
     Returns:
@@ -37,7 +43,7 @@ def translate(model: GeneralPurposeTransformer, tok: BPETokenizer, en: str) -> t
 
     was_training = model.training
     model.eval()
-    out, _, finished = model.generate(idx, max_new_tokens=budget, eos_tok=tok.eos_id, n_beams=6, alpha=0.6)
+    out, _, finished = model.generate(idx, max_new_tokens=budget, eos_tok=tok.eos_id, n_beams=n_beams, alpha=alpha)
     model.train(was_training)
 
     # generate() stops before appending <eos>, so fewer new tokens than the budget
