@@ -62,6 +62,26 @@ python plot_training.py checkpoints/log.jsonl --show
 - Use length bucketing so that many of the pairs within a batch have similar length. This avoids mixing long and short pairs within a batch, and wasting a lot of time adding padding to the short pairs to match the length of the longest pair
 - Compile the model with torch.compile
 
+# Beam Search
+This model implements beam search in the text generation step (forward pass). The reference and basis for this method is Google's Machine Translation System: Bridging the Gap between Human and Machine Translation.
+Perhaps surprisingly, the model doesn't appear to improve it's score meaningfully evaluated against chrF when using Beam Search compared to Greedy.
+It's not clear why this is the case for this model, as the paper suggests that implementing beam search gives a modest increase in
+translation quality (albeit evaluated against a different metric). On an evaluation set of 2000 translation pairs, Beam Search only scores better than Greedy on 30/2000 pairs when using parameters similar to those suggested in the paper (k=6, a=0.6).
+Evaluating the chrF score sensitivity over this same dataset with a range of alpha values suggests that larger (>1) values perform better than
+smaller ones, but do not lead to a clear improvement
+
+INSERT TABLE HERE
+
+`evaluation/beam_search.py` runs a sweep of the beam search parameters over a set of randomly sampled eval pairs, split into buckets of
+different length english prompt tokens.
+
+# Prefix LM
+Ref: Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer sec 3.2
+This paper suggests that switching to a prefix LM style model (i.e don't mask the prompt in the attention mask of the forward pass) leads to reasonable improvements
+in model performance for the translation task (34.31 -> 37.51 EnFr - Table 2). 
+
+
+
 
 # Future Improvements
 - Implement beam search for inference
