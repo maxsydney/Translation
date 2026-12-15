@@ -123,8 +123,8 @@ def val_loss(model, examples, pad_id: int, device, label_smoothing: float) -> fl
     model.eval()
     total, n_tokens = 0.0, 0
     for i in range(0, len(examples), BATCH_SIZE):
-        X, Y = collate(examples[i : i + BATCH_SIZE], pad_id)
-        X, Y = X.to(device), Y.to(device)
+        X, Y, P = collate(examples[i : i + BATCH_SIZE], pad_id)
+        X, Y, P = X.to(device), Y.to(device), P.to(device)
         with autocast(device):
             _, loss = model(X, Y, label_smoothing=label_smoothing)
         n = (Y != -100).sum().item()
@@ -256,8 +256,8 @@ def main():
     for step in range(args.max_steps):
         epoch, pairs = next(batch_iter)
         batch = build_batch(tok, pairs, aug_rng, P_CORRUPT, config.block_size)
-        X, Y = collate(batch, tok.pad_id)
-        X, Y = X.to(device), Y.to(device)
+        X, Y, P = collate(batch, tok.pad_id)
+        X, Y, P = X.to(device), Y.to(device), P.to(device)
 
         # A batch with no trained targets would give a NaN loss
         assert (Y != -100).any(), f"step {step}: batch has no trained targets"

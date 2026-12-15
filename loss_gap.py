@@ -38,7 +38,7 @@ def sample_examples(tok, path, block_size: int):
     pairs = list(read_pairs(path))
     pairs = random.Random(0).sample(pairs, min(N_SAMPLE, len(pairs)))
     examples = [build_example(tok, en, es) for en, es in pairs]
-    return [(x, y) for x, y in examples if len(x) <= block_size]
+    return [example for example in examples if len(example.x) <= block_size]
 
 def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"

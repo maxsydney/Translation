@@ -2,7 +2,7 @@ import random
 
 import pytest
 from translator import dataset
-from translator.dataset import build_batch, build_example, corrupt_english, filter_pairs
+from translator.dataset import build_batch, build_example, corrupt_english, filter_pairs, load_examples
 from translator.tokenizer import BPETokenizer
 
 SENTENCES = ["Good morning.", "Are you coming?", "Stop!", "I like Tom.", "Go."]
@@ -67,22 +67,48 @@ def test_build_batch_corrupts_input_but_not_target(tok):
     trained to produce must stay exactly the same."""
     pairs = [("Good morning.", "Buenos dias.")] * 20
     batch = build_batch(tok, pairs, random.Random(0), p_corrupt=1.0, block_size=1000)
-    clean_x, clean_y = build_example(tok, *pairs[0])
+    clean_example = build_example(tok, *pairs[0])
     n_es = len(tok.encode("Buenos dias.")) + 1  # + <eos>
-    for x, y in batch:
-        assert x != clean_x
-        assert y[-n_es:] == clean_y[-n_es:]
+    for example in batch:
+        assert example.x != clean_example.x
+        assert example.y[-n_es:] == clean_example.y[-n_es:]
 
 
 def test_build_batch_falls_back_to_clean_when_corruption_is_too_long(tok, monkeypatch):
     monkeypatch.setattr(dataset, "corrupt_english", lambda en, rng: en + " and many more words")
     en, es = PAIRS[0]
-    clean_x, clean_y = build_example(tok, en, es)
-    batch = build_batch(tok, [(en, es)], random.Random(0), p_corrupt=1.0, block_size=len(clean_x))
-    assert batch == [(clean_x, clean_y)]
+    clean_example = build_example(tok, en, es)
+    batch = build_batch(tok, [(en, es)], random.Random(0), p_corrupt=1.0, block_size=len(clean_example.x))
+    assert batch == [clean_example]
 
 
 def test_filter_pairs_keeps_pairs_that_fit_exactly_and_drops_longer_ones(tok):
     limit = len(build_example(tok, *PAIRS[0])[0])
     pairs = [PAIRS[0], ("Good morning. " * 5, "Buenos dias. " * 5), PAIRS[0]]
     assert filter_pairs(tok, pairs, block_size=limit) == [PAIRS[0], PAIRS[0]]
+
+
+def write_split(path, pairs):
+    """Write pairs in the en\\tes format that data/prepare_data.py produces."""
+    path.write_text("".join(f"{en}\t{es}\n" for en, es in pairs), encoding="utf-8")
+    return path
+
+
+def test_load_examples_matches_build_example_in_file_order(tok, tmp_path):
+    path = write_split(tmp_path / "split.tsv", PAIRS)
+    assert load_examples(tok, path, block_size=1000) == [build_example(tok, en, es) for en, es in PAIRS]
+
+
+def test_load_examples_drops_on_full_length_not_prompt_length(tok, tmp_path):
+    """The limit applies to the whole of x (prompt + Spanish), since that's what the
+    model takes. A pair with a short prompt but a long Spanish side must be dropped."""
+    limit = len(build_example(tok, *PAIRS[0]).x)
+    long_target = ("Go.", "Ve. " * 20)
+    long_ex = build_example(tok, *long_target)
+    # The case this test exists for: the prompt fits, but the whole example doesn't
+    assert long_ex.prefix_len <= limit < len(long_ex.x)
+
+    path = write_split(tmp_path / "split.tsv", [PAIRS[0], long_target, PAIRS[0]])
+    examples = load_examples(tok, path, block_size=limit)
+    # PAIRS[0] fits exactly (len(x) == limit), so it is kept both times
+    assert examples == [build_example(tok, *PAIRS[0])] * 2
