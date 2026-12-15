@@ -66,11 +66,18 @@ python plot_training.py checkpoints/log.jsonl --show
 This model implements beam search in the text generation step (forward pass). The reference and basis for this method is Google's Machine Translation System: Bridging the Gap between Human and Machine Translation.
 Perhaps surprisingly, the model doesn't appear to improve it's score meaningfully evaluated against chrF when using Beam Search compared to Greedy.
 It's not clear why this is the case for this model, as the paper suggests that implementing beam search gives a modest increase in
-translation quality (albeit evaluated against a different metric). On an evaluation set of 2000 translation pairs, Beam Search only scores better than Greedy on 30/2000 pairs when using parameters similar to those suggested in the paper (k=6, a=0.6).
+translation quality (albeit evaluated against a different metric). On an evaluation set of 2000 translation pairs, using parameters similar to those suggested in the paper (k=6, a=0.6), Beam Search gives the same output as Greedy on 1617 pairs. Scored by the model's own length-normalized log-probability (not chrF), it does better on 352 pairs, worse on 30, and ties on 1. So the search is finding outputs that the model prefers, but chrF doesn't improve (58.67 vs 58.72 for Greedy).
 Evaluating the chrF score sensitivity over this same dataset with a range of alpha values suggests that larger (>1) values perform better than
-smaller ones, but do not lead to a clear improvement
+smaller ones, but do not lead to a clear improvement.
 
-INSERT TABLE HERE
+One reason may be that chrF simply cannot understand valid variations on the same spanish phrase. Consider the following examples, which 
+are taken from the eval dataset. Consider using a different tool for evaluation, which can understand these variations better (COMET
+supposedly is a good tool for understanding this nuance)
+
+| English | Reference | Greedy | Beam | chrF change |
+|---|---|---|---|---|
+| Tom hasn't seen the video yet. | Tom no ha visto el vídeo todavía. | (same as reference) | Tom aún no ha visto el vídeo. | -38 |
+| Let's hurry. | Vamos de prisa. | Apurémonos. | Démonos prisa. | +27 |
 
 `evaluation/beam_search.py` runs a sweep of the beam search parameters over a set of randomly sampled eval pairs, split into buckets of
 different length english prompt tokens.
@@ -78,7 +85,7 @@ different length english prompt tokens.
 # Prefix LM
 Ref: Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer sec 3.2
 This paper suggests that switching to a prefix LM style model (i.e don't mask the prompt in the attention mask of the forward pass) leads to reasonable improvements
-in model performance for the translation task (34.31 -> 37.51 EnFr - Table 2). 
+in model performance for the translation task (+1.05 to +3.20 BLEU across EnDe, EnFr and EnRo - Table 2). 
 
 
 
@@ -87,7 +94,7 @@ in model performance for the translation task (34.31 -> 37.51 EnFr - Table 2).
 - Implement beam search for inference
     - Doesn't affect training so can be implemented on currently trained model
     - Normalize the score against sequence length, so that the search doesn't bias toward shorter translations
-- Understand why training loss is much higher than val loss (2.43 vs 1.25 on last training run)
+- Understand why training loss is much higher than val loss (2.43 vs 1.25 on last training run) -> Done, due to label_smoothing. Update this
     - Dropout on the training run should bump this up a little, but configured at 0.1 this is not likely the whole story
     - Similarly, the model is trained on data with corruption enabled. This was important for the perfect grammar used in the Tatoeba dataset, but because less important when the OpenSubtitles dataset was added, since it naturally includes grammar and spelling errors
     - The training dataset is made up of 98% OpenSubtitles samples, where the val dataset is only 77% (the rest being Tatoeba)
