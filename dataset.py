@@ -150,7 +150,7 @@ def filter_pairs(tok: BPETokenizer, pairs, block_size: int):
     def fits(en: str, es: str) -> bool:
         # A token is at least one byte, so the total length of the tokenized
         # promp is <= total number of bytes, + 2 (for the special language tokens)
-        if len(en.encode('utf-8')) + len(es.encode('utf=8')) + 2 <= block_size:
+        if len(en.encode('utf-8')) + len(es.encode('utf-8')) + 2 <= block_size:
             return True
         return len(build_example(tok, en, es)[0]) <= block_size
 
