@@ -27,7 +27,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import torch
 
-from translator.data_utils import read_pairs
+from translator.data.readers import read_pairs
 from translator.dataset import build_batch, collate, load_examples, filter_pairs, build_example
 from translator.model import GeneralPurposeTransformer, GPTConfig
 from translator.tokenizer import BPETokenizer

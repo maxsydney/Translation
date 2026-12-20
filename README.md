@@ -19,6 +19,21 @@ dataset, which comes from the OpenSubtitles website (where users can submit subt
 The dataset can be downloaded from 
 `https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2018/moses/en-es.txt.zip`
 
+# Architecture
+
+## Sequence format
+
+Every training example is:
+
+```
+[<2en>] + encode(english) + [<2es>] + encode(spanish) + [<eos>]
+```
+
+At inference, the prompt is just the first part, `[<2en>] + encode(english) + [<2es>]`. The
+model has learned that after `<2es>` comes Spanish, then `<eos>`. **That's the "trigger":**
+it isn't anything in the architecture, just a pattern the model learned from seeing it in every
+training example.
+
 **Note**: I only used 10M lines of this dataset to avoid long training times. Once the dataset is extracted, use this command to randomly sample as many pairs as you like from the set
 
 ```

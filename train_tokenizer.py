@@ -13,7 +13,7 @@ import random
 import time
 from pathlib import Path
 
-from translator.data_utils import read_pairs
+from translator.data.readers import read_pairs
 from translator.tokenizer import BPETokenizer
 
 DATA_DIR = Path(__file__).parent / "data"

@@ -2,7 +2,7 @@
 Tools used for preparing the data for training and inference
 """
 
-from translator.data_utils import read_pairs
+from translator.data.readers import read_pairs
 from translator.tokenizer import BPETokenizer
 import torch
 import random

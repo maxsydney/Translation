@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from translator.data_utils import read_sentences
+from translator.data.readers import read_sentences
 from translator.tokenizer import BPETokenizer
 
 

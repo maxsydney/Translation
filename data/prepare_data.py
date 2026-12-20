@@ -14,13 +14,13 @@ Run it from the parent folder, like train.py:
 What it does, in one streaming pass over the rows:
     1. Normalizes the text and finds the row's split from the key of its English sentence
        (see "Splitting" below)
-    2. Drops rows the content filters reject (see data_filters.REASONS)
+    2. Drops rows the content filters reject (see data.filters.REASONS)
     3. Drops exact duplicate pairs, then caps the pairs per English sentence in train
     4. Writes the row to its split files, then re-reads the output to check it
 
 Splitting:
     - All pairs of one English sentence share a split. "Same sentence" ignores case and
-      punctuation (data_filters.leakage_key), so "Good morning." and "good morning" can't
+      punctuation (data.filters.leakage_key), so "Good morning." and "good morning" can't
       end up in different splits
     - A key found in a --pin-* file takes that file's split, so earlier splits stay fixed
       and a new source can't leak sentences across them. If a key is in several pinned
@@ -44,8 +44,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from translator.data_filters import REASONS, leakage_key, normalize_text, reject_reason
-from translator.data_utils import read_pairs
+from translator.data.filters import REASONS, leakage_key, normalize_text, reject_reason
+from translator.data.readers import read_pairs
 
 DATA_DIR = Path(__file__).parent
 SPLITS = ("train", "val", "test")

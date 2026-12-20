@@ -24,7 +24,7 @@ import sacrebleu
 import torch
 from tqdm import tqdm
 
-from translator.data_utils import read_pairs
+from translator.data.readers import read_pairs
 from translator.dataset import filter_pairs
 from translator.model import GeneralPurposeTransformer
 from translator.tokenizer import BPETokenizer

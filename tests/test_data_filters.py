@@ -1,4 +1,4 @@
-from translator.data_filters import (
+from translator.data.filters import (
     digits_match,
     has_speaker_label,
     leakage_key,

@@ -11,7 +11,7 @@ import random
 import torch
 from torch.nn import functional as F
 
-from translator.data_utils import read_pairs
+from translator.data.readers import read_pairs
 from translator.dataset import build_example, collate
 from translator.model import GeneralPurposeTransformer
 from translator.tokenizer import BPETokenizer
