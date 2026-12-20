@@ -1,4 +1,5 @@
 # Beam Search
+
 This model implements beam search in the text generation step (forward pass). The reference and basis for this method is Google's Machine Translation System: Bridging the Gap between Human and Machine Translation.
 Perhaps surprisingly, the model doesn't appear to improve it's score meaningfully evaluated against chrF when using Beam Search compared to Greedy.
 It's not clear why this is the case for this model, as the paper suggests that implementing beam search gives a modest increase in
@@ -6,7 +7,7 @@ translation quality (albeit evaluated against a different metric). On an evaluat
 Evaluating the chrF score sensitivity over this same dataset with a range of alpha values suggests that larger (>1) values perform better than
 smaller ones, but do not lead to a clear improvement.
 
-One reason may be that chrF simply cannot understand valid variations on the same spanish phrase. Consider the following examples, which 
+One reason may be that chrF simply cannot understand valid variations on the same spanish phrase. Consider the following examples, which
 are taken from the eval dataset. Consider using a different tool for evaluation, which can understand these variations better (COMET
 supposedly is a good tool for understanding this nuance)
 
@@ -17,4 +18,3 @@ supposedly is a good tool for understanding this nuance)
 
 `evaluation/beam_search.py` runs a sweep of the beam search parameters over a set of randomly sampled eval pairs, split into buckets of
 different length english prompt tokens.
-
