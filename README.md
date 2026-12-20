@@ -74,6 +74,7 @@ If the first positional argument is omitted, the program runs in interactive mod
 ## Flags
 
 The following optional arguments are available to customize how the model is run.
+
 - `--checkpoint` - Select a specific training checkpoint to run the model from. The default is the latest training run over all of the training data
 - `--tokenizer` - Select a specific tokenizer for this run. If omitted, the program loads the tokenizer used to train the selected checkpoint
 - `--device` - Accepts `cuda` or `cpu`. The default option selects `cuda` if it is available, and falls back to `cpu` if not

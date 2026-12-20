@@ -28,10 +28,10 @@ es> Esto es una oración y esta es otra oración.
 
 My initial hypothesis is that a large amount of the training data is made up of a single English sentence, and the model
 has learned that bias in the training data, and computes a large probability of an `<eos>` following a period in the
-translated output. That would explain why the model often decides to finish the translation after the first period in 
+translated output. That would explain why the model often decides to finish the translation after the first period in
 the Spanish translation, however it doesn't explain why why it chose to translate the second English sentence and not
 the first in the `There are 24 hours in a day. The sky is blue` prompt.
 
 TODO:
 
-- Quantify the split of single vs multi-sentence spanish translations in the training dataset
+- Quantify the split of single vs multi-sentence Spanish translations in the training dataset
