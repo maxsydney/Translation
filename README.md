@@ -58,48 +58,18 @@ Once completed, plot the training performance plots with
 python plot_training.py checkpoints/log.jsonl --show
 ```
 
-# Speeding up training
-- Use length bucketing so that many of the pairs within a batch have similar length. This avoids mixing long and short pairs within a batch, and wasting a lot of time adding padding to the short pairs to match the length of the longest pair
-- Compile the model with torch.compile
+# Running the Model
+The module `translate.py` contains functions necessary to run an english prompt through a mode and produce a spanish translation. `cli.py` makes this available from the command line. The first positional argument is the english prompt to translate.
 
-# Beam Search
-This model implements beam search in the text generation step (forward pass). The reference and basis for this method is Google's Machine Translation System: Bridging the Gap between Human and Machine Translation.
-Perhaps surprisingly, the model doesn't appear to improve it's score meaningfully evaluated against chrF when using Beam Search compared to Greedy.
-It's not clear why this is the case for this model, as the paper suggests that implementing beam search gives a modest increase in
-translation quality (albeit evaluated against a different metric). On an evaluation set of 2000 translation pairs, using parameters similar to those suggested in the paper (k=6, a=0.6), Beam Search gives the same output as Greedy on 1617 pairs. Scored by the model's own length-normalized log-probability (not chrF), it does better on 352 pairs, worse on 30, and ties on 1. So the search is finding outputs that the model prefers, but chrF doesn't improve (58.67 vs 58.72 for Greedy).
-Evaluating the chrF score sensitivity over this same dataset with a range of alpha values suggests that larger (>1) values perform better than
-smaller ones, but do not lead to a clear improvement.
+```
+python cli.py "Translate this sentence to spanish."
+```
 
-One reason may be that chrF simply cannot understand valid variations on the same spanish phrase. Consider the following examples, which 
-are taken from the eval dataset. Consider using a different tool for evaluation, which can understand these variations better (COMET
-supposedly is a good tool for understanding this nuance)
+If the first positional argument is omitted, the program runs in interactive mode. Continue passing in english prompts and the model will produce spanish translations until the program is quit. 
 
-| English | Reference | Greedy | Beam | chrF change |
-|---|---|---|---|---|
-| Tom hasn't seen the video yet. | Tom no ha visto el vídeo todavía. | (same as reference) | Tom aún no ha visto el vídeo. | -38 |
-| Let's hurry. | Vamos de prisa. | Apurémonos. | Démonos prisa. | +27 |
-
-`evaluation/beam_search.py` runs a sweep of the beam search parameters over a set of randomly sampled eval pairs, split into buckets of
-different length english prompt tokens.
-
-# Prefix LM
-Ref: Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer sec 3.2
-This paper suggests that switching to a prefix LM style model (i.e don't mask the prompt in the attention mask of the forward pass) leads to reasonable improvements
-in model performance for the translation task (+1.05 to +3.20 BLEU across EnDe, EnFr and EnRo - Table 2). 
-
-
-
-
-# Future Improvements
-- Implement beam search for inference
-    - Doesn't affect training so can be implemented on currently trained model
-    - Normalize the score against sequence length, so that the search doesn't bias toward shorter translations
-- Understand why training loss is much higher than val loss (2.43 vs 1.25 on last training run) -> Done, due to label_smoothing. Update this
-    - Dropout on the training run should bump this up a little, but configured at 0.1 this is not likely the whole story
-    - Similarly, the model is trained on data with corruption enabled. This was important for the perfect grammar used in the Tatoeba dataset, but because less important when the OpenSubtitles dataset was added, since it naturally includes grammar and spelling errors
-    - The training dataset is made up of 98% OpenSubtitles samples, where the val dataset is only 77% (the rest being Tatoeba)
-        - Likely the Tatoeba samples in the val dataset are easier/shorter, so the model scores better on them
-    - Try running `val_loss` over the train and val datasets for only OpenSubtitles. Expect to see the same score if the train/val mix hypothesis is the correct one
-- Implement gradient accumulation, so that a larger model can be trained on my local GPU
-    - Current model size (50M params) is very close to using all available VRAM in training
-    - Gradient accumulation allows expanding model size to ~150M parameters and still run on my 4070 12GB VRAM
+## Flags
+The following optional arguments are available to customize how the model is run. 
+`--checkpoint`  - Select a specific training checkpoint to run the model from. The default is the latest training run over all of the training data
+`--tokenizer`   - Select a specific tokenizer for this run. If omitted, the program loads the tokenizer used to train the selected checkpoint
+`--device`      - Accepts `cuda` or `cpu`. The default option selects `cuda` if it is available, and falls back to `cpu` if not
+`--tokens`      - Prints token counts for each translation if enabled
