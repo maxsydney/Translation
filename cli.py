@@ -23,15 +23,22 @@ from translator.translate import translate
 
 ROOT = Path(__file__).parent
 DEFAULT_CKPT = ROOT / "checkpoints" / "best.pt"
-DEFAULT_TOKENIZER = ROOT / "data" / "bpe.json"
 QUIT_COMMANDS = {":q", ":quit", ":exit"}
 
 
-def load(ckpt_path: Path, tok_path: Path, device: str) -> tuple[GeneralPurposeTransformer, BPETokenizer]:
+def load(ckpt_path: Path, tok_path: Path | None, device: str) -> tuple[GeneralPurposeTransformer, BPETokenizer]:
     """Load the tokenizer and model, and check that they agree on the vocab size."""
-    tok = BPETokenizer.load(tok_path)
     model, ckpt = GeneralPurposeTransformer.load(ckpt_path, map_location=device)
     model.eval()
+
+    if tok_path is None:
+        if not ckpt.get("tokenizer"):
+            raise SystemExit(
+                "The checkpoint does not specify a tokenizer. "
+                "Provide one using --tokenizer <path>."
+            )
+        tok_path = Path(ckpt["tokenizer"]) 
+    tok = BPETokenizer.load(tok_path)
 
     if model.config.vocab_size != tok.vocab_size:
         raise SystemExit(
@@ -85,7 +92,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Translate English to Spanish with a trained checkpoint.")
     parser.add_argument("text", nargs="*", help="sentence to translate; omit for interactive mode")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CKPT)
-    parser.add_argument("--tokenizer", type=Path, default=DEFAULT_TOKENIZER)
+    parser.add_argument("--tokenizer", type=Path, default=None)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--tokens", action="store_true", help="show token counts for each translation")
     args = parser.parse_args()
