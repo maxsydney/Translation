@@ -11,7 +11,7 @@ from dataclasses import dataclass, asdict
 
 
 @dataclass
-class GPTConfig:
+class TransformerConfig:
     vocab_size: int = 65
     block_size: int = 256
     d_model: int = 384
@@ -38,7 +38,7 @@ class MultiHeadAttention(nn.Module):
         w = softmax(mask(q @ k^T / sqrt(head_size))) -> dropout -> w @ v
     """
 
-    def __init__(self, config: GPTConfig):
+    def __init__(self, config: TransformerConfig):
         super().__init__()
         assert config.d_model % config.num_heads == 0, (
             "d_model must divide evenly into heads"
@@ -87,7 +87,7 @@ class FeedForward(nn.Module):
     Simple linear layer followed by a nonlinearity
     """
 
-    def __init__(self, config: GPTConfig):
+    def __init__(self, config: TransformerConfig):
         super().__init__()
 
         self.net = nn.Sequential(
@@ -102,7 +102,7 @@ class FeedForward(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, config: GPTConfig):
+    def __init__(self, config: TransformerConfig):
         super().__init__()
         self.sa = MultiHeadAttention(config)
         self.ffwd = FeedForward(config)
@@ -117,12 +117,12 @@ class Block(nn.Module):
         return x
 
 
-class GeneralPurposeTransformer(nn.Module):
+class DecoderTransformer(nn.Module):
     """
     Assemble the decoder from the paper
     """
 
-    def __init__(self, config: GPTConfig):
+    def __init__(self, config: TransformerConfig):
         super().__init__()
         self.config = config
 
@@ -275,7 +275,7 @@ class GeneralPurposeTransformer(nn.Module):
     @classmethod
     def load(cls, path, map_location=None):
         ckpt = torch.load(path, map_location=map_location)
-        model = cls(GPTConfig(**ckpt["config"]))
+        model = cls(TransformerConfig(**ckpt["config"]))
         model.load_state_dict(ckpt["model"])
         if map_location is not None:
             model.to(map_location)
