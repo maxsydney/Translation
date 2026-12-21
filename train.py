@@ -186,12 +186,17 @@ def main():
         bias=BIAS,
     )
 
-    # And load the training data
-    # Note: The training data is being loaded as raw strings rather than being tokenized now. That is so that
-    #       we can probabalistically apply grammatical errors to the strings in the train loop
-    train_pairs = filter_pairs(
-        tok, read_pairs(DATA_DIR / "train.tsv"), block_size=config.block_size
-    )
+    # Keep raw strings so we can introduce grammatical errors during training.
+    print("Loading training pairs...", flush=True)
+    t0 = time.perf_counter()
+    train_pairs = read_pairs(DATA_DIR / "train.tsv")
+    print(f"Loaded {len(train_pairs):,} training pairs in {time.perf_counter() - t0:.2f}s", flush=True)
+
+    print("Filtering training pairs...", flush=True)
+    t0 = time.perf_counter()
+    train_pairs = filter_pairs(tok, train_pairs, block_size=config.block_size)
+    print(f"Kept {len(train_pairs):,} training pairs after filtering in {time.perf_counter() - t0:.2f}s", flush=True)
+
     val_data = load_examples(tok, DATA_DIR / "val.tsv", block_size=config.block_size)
 
     # And generate a static dataset similar to val_data, from the training data, which

@@ -63,13 +63,13 @@ python plot_training.py checkpoints/log.jsonl --show
 
 # Running the Model
 
-The module `translate.py` contains functions necessary to run an english prompt through a mode and produce a spanish translation. `cli.py` makes this available from the command line. The first positional argument is the english prompt to translate.
+The module `translate.py` contains functions necessary to run an English prompt through a mode and produce a Spanish translation. `cli.py` makes this available from the command line. The first positional argument is the English prompt to translate.
 
 ```
 python cli.py "Translate this sentence to spanish."
 ```
 
-If the first positional argument is omitted, the program runs in interactive mode. Continue passing in english prompts and the model will produce spanish translations until the program is quit.
+If the first positional argument is omitted, the program runs in interactive mode. Continue passing in English prompts and the model will produce Spanish translations until the program is quit.
 
 ## Flags
 
