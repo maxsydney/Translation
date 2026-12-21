@@ -17,18 +17,18 @@ from pathlib import Path
 import torch
 
 from translator.dataset import build_prompt
-from translator.model import GeneralPurposeTransformer
 from translator.tokenizer import BPETokenizer
 from translator.translate import translate
+from translator.models.factory import load_model
 
 ROOT = Path(__file__).parent
 DEFAULT_CKPT = ROOT / "checkpoints" / "best.pt"
 QUIT_COMMANDS = {":q", ":quit", ":exit"}
 
 
-def load(ckpt_path: Path, tok_path: Path | None, device: str) -> tuple[GeneralPurposeTransformer, BPETokenizer]:
+def load(ckpt_path: Path, tok_path: Path | None, device: str):
     """Load the tokenizer and model, and check that they agree on the vocab size."""
-    model, ckpt = GeneralPurposeTransformer.load(ckpt_path, map_location=device)
+    model, ckpt = load_model(ckpt_path, map_location=device)
     model.eval()
 
     if tok_path is None:
@@ -53,7 +53,7 @@ def load(ckpt_path: Path, tok_path: Path | None, device: str) -> tuple[GeneralPu
     return model, tok
 
 
-def run_one(model: GeneralPurposeTransformer, tok: BPETokenizer, en: str, show_tokens: bool,
+def run_one(model, tok: BPETokenizer, en: str, show_tokens: bool,
             prefix: str = "") -> None:
     """Translate one sentence and print the result. Returns quietly on bad input."""
     try:
@@ -72,7 +72,7 @@ def run_one(model: GeneralPurposeTransformer, tok: BPETokenizer, en: str, show_t
         print("  warning: hit the length limit before <eos>, output may be cut off", file=sys.stderr)
 
 
-def repl(model: GeneralPurposeTransformer, tok: BPETokenizer, show_tokens: bool) -> None:
+def repl(model, tok: BPETokenizer, show_tokens: bool) -> None:
     """Read sentences from the user until they quit."""
     print("English -> Spanish. Type a sentence, or :q to quit.", file=sys.stderr)
     while True:

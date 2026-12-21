@@ -10,12 +10,11 @@ import unicodedata
 import torch
 
 from translator.dataset import build_prompt
-from translator.model import GeneralPurposeTransformer
 from translator.tokenizer import BPETokenizer
 
 
 def translate(
-    model: GeneralPurposeTransformer,
+    model,
     tok: BPETokenizer,
     en: str,
     n_beams: int = 6,

@@ -9,13 +9,12 @@ Usage (from the parent folder):
 import random
 
 import torch
-from torch.nn import functional as F
 
 from translator.data.readers import read_pairs
-from translator.dataset import build_example, collate
-from translator.model import GeneralPurposeTransformer
+from translator.dataset import build_example
+from translator.models.factory import load_model
 from translator.tokenizer import BPETokenizer
-from translator.train import BATCH_SIZE, CKPT_DIR, DATA_DIR, autocast, val_loss
+from translator.train import CKPT_DIR, DATA_DIR, val_loss
 
 CHECKPOINT = CKPT_DIR / "opensub_640.pt"
 N_SAMPLE = 20_000
@@ -40,10 +39,11 @@ def sample_examples(tok, path, block_size: int):
     examples = [build_example(tok, en, es) for en, es in pairs]
     return [example for example in examples if len(example.x) <= block_size]
 
+
 def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tok = BPETokenizer.load(DATA_DIR / "bpe.json")
-    model, _ = GeneralPurposeTransformer.load(CHECKPOINT, map_location=device)
+    model, _ = load_model(CHECKPOINT, map_location=device)
 
     print(f"{'set':24} {'plain':>7} {'smoothed':>9}")
     for name in SETS:

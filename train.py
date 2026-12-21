@@ -15,7 +15,6 @@ import json
 import math
 import random
 import time
-from dataclasses import asdict
 from pathlib import Path
 
 import sacrebleu
@@ -29,7 +28,8 @@ import torch
 
 from translator.data.readers import read_pairs
 from translator.dataset import build_batch, collate, load_examples, filter_pairs, build_example
-from translator.model import GeneralPurposeTransformer, GPTConfig
+from translator.models.factory import build_model
+from translator.models.config import TransformerConfig, ModelArchitecture
 from translator.tokenizer import BPETokenizer
 from translator.translate import translate
 
@@ -175,7 +175,8 @@ def main():
     tok = BPETokenizer.load(DATA_DIR / "bpe.json")
 
     # Set configuration
-    config = GPTConfig(
+    config = TransformerConfig(
+        architecture=ModelArchitecture.DECODER,
         vocab_size=tok.vocab_size,
         block_size=BLOCK_SIZE,
         d_model=D_MODEL,
@@ -215,7 +216,7 @@ def main():
     )
 
     # Construct the model
-    model = GeneralPurposeTransformer(config).to(device)
+    model = build_model(config).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(
         f"{n_params / 1e6:.2f}M parameters | device={device} | peak lr={PEAK_LR} | "
@@ -227,7 +228,7 @@ def main():
     logger = JsonlLogger(args.log)
     logger.log(
         event="config",
-        model=asdict(config),
+        model=config.to_dict(),
         n_params=n_params,
         batch_size=BATCH_SIZE,
         peak_lr=PEAK_LR,

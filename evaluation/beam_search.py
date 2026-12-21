@@ -26,7 +26,7 @@ from tqdm import tqdm
 
 from translator.data.readers import read_pairs
 from translator.dataset import filter_pairs
-from translator.model import GeneralPurposeTransformer
+from translator.models.factory import load_model
 from translator.tokenizer import BPETokenizer
 from translator.train import CKPT_DIR, DATA_DIR
 from translator.translate import translate
@@ -76,7 +76,7 @@ def sample_pairs(pairs: Pairs, n: int) -> Pairs:
 
 
 def sweep(
-    model: GeneralPurposeTransformer,
+    model,
     tok: BPETokenizer,
     pairs: Pairs,
     out: TextIO,
@@ -169,7 +169,7 @@ def main():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tok = BPETokenizer.load(DATA_DIR / "bpe.json")
-    model, _ = GeneralPurposeTransformer.load(args.checkpoint, map_location=device)
+    model, _ = load_model(args.checkpoint, map_location=device)
     model.eval()
 
     # A pair that doesn't fit in the block would be cut off whatever the decoder does
